@@ -1,4 +1,5 @@
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -14,41 +15,73 @@ import ctypes
 # check in 10 seconds if wallpaper changed
 # detect system once, not all ifs every time
 
-# create autostart file on windows and mac
+
+def get_autostart_path(app_name):
+    if sys.platform.startswith("linux"):
+        config_home = os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")
+        return Path(config_home) / "autostart" / f"{app_name}.desktop"
+
+    elif os.name == "nt":
+        appdata = os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")
+        return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / f"{app_name}.bat"
+
+    elif sys.platform == "darwin":
+        return Path.home() / "Library" / "LaunchAgents" / f"com.{app_name.lower()}.plist"
+
+    else:
+        raise NotImplementedError(f"Autostart not supported on platform: {sys.platform}")
 
 
-
-
-def get_autostart_path(autostart_desktop_file):
-    config_home = os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")
-    return Path(config_home) / "autostart" / autostart_desktop_file
-
-
-def set_autostart(enable: bool, app_name, autostart_desktop_file):
-    desktop_path = get_autostart_path(autostart_desktop_file)
+def set_autostart(enable, app_name):
+    autostart_path = get_autostart_path(app_name)
 
     if enable:
-        desktop_path.parent.mkdir(parents=True, exist_ok=True)
-        python_exec = sys.executable
+        autostart_path.parent.mkdir(parents=True, exist_ok=True)
+        python_exec = Path(sys.executable)
         script_path = Path(__file__).resolve()
 
-        desktop_content = f"""[Desktop Entry]
+        if sys.platform.startswith("linux"):
+            desktop_content = f"""[Desktop Entry]
 Type=Application
 Name={app_name}
 Exec="{python_exec}" "{script_path}"
 Terminal=false
 X-GNOME-Autostart-enabled=true
 """
-        desktop_path.write_text(desktop_content, encoding="utf-8")
-        logging.info(f"Autostart enabled: {desktop_path}")
+            autostart_path.write_text(desktop_content, encoding="utf-8")
+
+        elif os.name == "nt":
+            # Use pythonw.exe so no console window stays open in the background
+            pythonw = python_exec.with_name("pythonw.exe")
+            runner = pythonw if pythonw.exists() else python_exec
+            bat_content = f'@echo off\ncd /d "{script_path.parent}"\nstart "" "{runner}" "{script_path}"\n'
+            autostart_path.write_text(bat_content, encoding="utf-8")
+
+        elif sys.platform == "darwin":
+            plist_data = {
+                "Label": f"com.{app_name.lower()}",
+                "ProgramArguments": [str(python_exec), str(script_path)],
+                "RunAtLoad": True,
+                "WorkingDirectory": str(script_path.parent),
+            }
+            with open(autostart_path, "wb") as f:
+                plistlib.dump(plist_data, f)
+            subprocess.run(["launchctl", "load", str(autostart_path)], check=False)
+
+        logging.info(f"Autostart enabled: {autostart_path}")
     else:
-        if desktop_path.exists():
-            desktop_path.unlink()
+        if autostart_path.exists():
+            if sys.platform == "darwin":
+                subprocess.run(["launchctl", "unload", str(autostart_path)], check=False)
+            autostart_path.unlink()
             logging.info("Autostart disabled.")
 
 
-def is_autostart_enabled(autostart_desktop_file):
-    return get_autostart_path(autostart_desktop_file).exists()
+def is_autostart_enabled(app_name: str) -> bool:
+    try:
+        return get_autostart_path(app_name).exists()
+    except NotImplementedError:
+        return False
 
 
 def most_recent_file(download_path):
@@ -71,7 +104,7 @@ def download_image(download_path, always_download_file):
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 
-    api_url = "https://www.bing.com" + "/HPImageArchive.aspx"
+    api_url = "https://bing.com" + "/HPImageArchive.aspx"
     params = {
         "format": "js",
         "idx": 0,
@@ -100,7 +133,7 @@ def download_image(download_path, always_download_file):
             if newest_file == filename and os.path.isfile(file_path):  # button for more security-always download new file
                 return None
 
-        image_url = f"https://www.bing.com{url_base}{resolution}"
+        image_url = f"https://bing.com{url_base}{resolution}"
         img_response = requests.get(image_url, headers=headers, timeout=15)
 
         if img_response.status_code == 200:
@@ -235,13 +268,15 @@ def main():
                            # at startup always set file, after that no
 
     app_name = "reepmage"
-    autostart_desktop_file = f"{app_name}.desktop"
 
     # download_path = Path.home() / "reepmage" / "Bing_images" #custom download path for general users
     download_path = Path.home() / "PycharmProjects" / "reepmage" / "Bing_images"  # my custom download path
 
-    if sys.platform == "linux" and (not is_autostart_enabled(autostart_desktop_file)):  # here automatically makes it start at startup (only when the computer starts)
-        set_autostart(True, app_name, autostart_desktop_file)                  # just on Linux!!!!
+    if not is_autostart_enabled(app_name):  # here automatically makes it start at startup (only when the computer starts)
+        try:
+            set_autostart(True, app_name)  # works on Linux, Windows, and macOS
+        except Exception as e:
+            logging.warning(f"Could not configure autostart: {e}")
 
     while True:
         try:
