@@ -39,15 +39,13 @@ The current versions supports:
    cd reepmage
    ```
 
-2. Change the variable `download_path` in main.py to your custom download path for the bing photos.
-
-3. Install the Python dependency:
+2. Install the Python dependency:
 
    ```bash
    python3 -m pip install -r requirements.txt
    ```
 
-4. Run the script in the foreground:
+3. Run the script in the foreground:
 
    ```bash
    python3 main.py
