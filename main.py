@@ -258,7 +258,8 @@ def set_wallpaper(image_path):
 
 
 def create_conf_file(conf_path):
-    if not conf_path.is_file():  # checks if conf file doesnt exists
+    if not conf_path.is_file():  # checks if conf file doesn't exist, and create a new one
+        logging.info(f"Cannot find config file (.toml). Creating a new one: {conf_path}.")
         doc = tomlkit.document()
         doc.add(tomlkit.comment("reepmage configuration file"))
         doc.add(tomlkit.nl())
@@ -288,8 +289,7 @@ def main():
         filemode="a",
         format="%(asctime)s | %(levelname)s | %(message)s"
     )
-    # download image and set even if it is already set
-    # at startup always set file, after that no
+
 
     app_name = "reepmage"
 
@@ -304,7 +304,7 @@ def main():
         always_download_file = dl_config.get("always_set_file", 0)
 
 
-    download_path = path_to_program / "Bing_images"  # my custom download path
+    download_path = path_to_program / "Bing_images"
 
     if not is_autostart_enabled(app_name):  # here automatically makes it start at startup (only when the computer starts)
         try:
@@ -312,7 +312,7 @@ def main():
         except Exception as e:
             logging.warning(f"Could not configure autostart: {e}")
 
-    time.sleep(5)  # brief delay on startup for network initialization
+    time.sleep(5)  # a little delay on startup for network initialization
     first_run = True
 
     while True:
