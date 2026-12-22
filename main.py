@@ -84,7 +84,7 @@ X-GNOME-Autostart-enabled=true
             logging.info("Autostart disabled.")
 
 
-def is_autostart_enabled(app_name: str) -> bool:
+def is_autostart_enabled(app_name) :
     try:
         return get_autostart_path(app_name).exists()
     except NotImplementedError:
@@ -107,10 +107,6 @@ def most_recent_file(download_path):
 def download_image(download_path, always_download_file):
     os.makedirs(download_path, exist_ok=True)
 
-    headers = {
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    }
-
     api_url = "https://bing.com"
     params = {
         "format": "js",
@@ -118,14 +114,17 @@ def download_image(download_path, always_download_file):
         "n": 1,
         "mkt": "en-US"
     }
-    response = requests.get(api_url, params=params, headers=headers, timeout=10)
-    response.raise_for_status()
+    response = requests.get(api_url, params=params, timeout=10)
+    print(response)
 
     if not response.text.strip():
         logging.info(f"Bing API returned an empty response (status {response.status_code})")
         raise RuntimeError(f"Bing API returned an empty response (status {response.status_code})")
 
     data = response.json()
+    print("v")
+    print(data)
+
     image_info = data["images"][0]
     url_base = image_info["urlbase"]
 
@@ -142,7 +141,8 @@ def download_image(download_path, always_download_file):
                 return None
 
         image_url = f"https://bing.com{url_base}{resolution}"
-        img_response = requests.get(image_url, headers=headers, timeout=15)
+        img_response = requests.get(image_url, timeout=15)
+
 
         if img_response.status_code == 200:
             with open(file_path, "wb") as f:
@@ -258,7 +258,8 @@ def set_wallpaper(image_path):
 
 
 def create_conf_file(conf_path):
-    if not conf_path.is_file():  # checks if conf file doesnt exists
+    if not conf_path.is_file():  # checks if conf file doesn't exist, and create a new one
+        logging.info(f"Cannot find config file (.toml). Creating a new one: {conf_path}.")
         doc = tomlkit.document()
         doc.add(tomlkit.comment("reepmage configuration file"))
         doc.add(tomlkit.nl())
@@ -278,6 +279,8 @@ def create_conf_file(conf_path):
 
 
 def main():
+
+
     path_to_program = Path(__file__).resolve().parent
 
     log_path = path_to_program / "reepmage_log.log"
@@ -288,8 +291,7 @@ def main():
         filemode="a",
         format="%(asctime)s | %(levelname)s | %(message)s"
     )
-    # download image and set even if it is already set
-    # at startup always set file, after that no
+
 
     app_name = "reepmage"
 
@@ -304,7 +306,7 @@ def main():
         always_download_file = dl_config.get("always_set_file", 0)
 
 
-    download_path = path_to_program / "Bing_images"  # my custom download path
+    download_path = path_to_program / "Bing_images"
 
     if not is_autostart_enabled(app_name):  # here automatically makes it start at startup (only when the computer starts)
         try:
@@ -312,7 +314,7 @@ def main():
         except Exception as e:
             logging.warning(f"Could not configure autostart: {e}")
 
-    time.sleep(5)  # brief delay on startup for network initialization
+    time.sleep(5)  # a little delay on startup for network initialization
     first_run = True
 
     while True:
@@ -320,6 +322,7 @@ def main():
             # at startup always set file, after that respect config
             force_download = 1 if first_run else always_download_file
             saved_file = download_image(download_path, force_download)
+
 
             if saved_file is not None:
                 set_wallpaper(saved_file)
