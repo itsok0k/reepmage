@@ -106,14 +106,9 @@ def most_recent_file(download_path):
 def download_image(download_path, always_download_file):
     os.makedirs(download_path, exist_ok=True)
 
-    api_url = "https://bing.com" + "/HPImageArchive.aspx"
-    params = {
-        "format": "js",
-        "idx": 0,
-        "n": 1,
-        "mkt": "en-US"
-    }
-    response = requests.get(api_url, params=params, timeout=10)
+    api_url = "https://bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US"
+
+    response = requests.get(api_url, timeout=10)
 
     response.raise_for_status()
 
