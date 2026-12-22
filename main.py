@@ -5,15 +5,21 @@ import subprocess
 import sys
 import requests
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 import logging
 import time
 import ctypes
 
-    # Updates and _toDo:
+import tomllib
+import tomlkit
+
+# Updates and _ToDo:
 # review the delete photos function
 # GUI
 # check in 10 seconds if wallpaper changed
 # detect system once, not all ifs every time
+
+# conf file
 
 
 def get_autostart_path(app_name):
@@ -34,6 +40,7 @@ def get_autostart_path(app_name):
 
 def set_autostart(enable, app_name):
     autostart_path = get_autostart_path(app_name)
+    uid = os.getuid() if hasattr(os, "getuid") else None
 
     if enable:
         autostart_path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,13 +73,13 @@ X-GNOME-Autostart-enabled=true
             }
             with open(autostart_path, "wb") as f:
                 plistlib.dump(plist_data, f)
-            subprocess.run(["launchctl", "load", str(autostart_path)], check=False)
+            subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(autostart_path)], check=False)
 
         logging.info(f"Autostart enabled: {autostart_path}")
     else:
         if autostart_path.exists():
             if sys.platform == "darwin":
-                subprocess.run(["launchctl", "unload", str(autostart_path)], check=False)
+                subprocess.run(["launchctl", "bootout", f"gui/{uid}", str(autostart_path)], check=False)
             autostart_path.unlink()
             logging.info("Autostart disabled.")
 
@@ -104,7 +111,7 @@ def download_image(download_path, always_download_file):
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 
-    api_url = "https://bing.com" + "/HPImageArchive.aspx"
+    api_url = "https://bing.com"
     params = {
         "format": "js",
         "idx": 0,
@@ -112,7 +119,6 @@ def download_image(download_path, always_download_file):
         "mkt": "en-US"
     }
     response = requests.get(api_url, params=params, headers=headers, timeout=10)
-
     response.raise_for_status()
 
     if not response.text.strip():
@@ -123,11 +129,13 @@ def download_image(download_path, always_download_file):
     image_info = data["images"][0]
     url_base = image_info["urlbase"]
 
-    for resolution in ("_UHD.jpg", "_1920x1080.jpg"):
-        filename = f"{url_base.split('id=')[1]}{resolution}"
-        file_path = os.path.join(download_path, filename)
+    parsed = urlparse(url_base)
+    img_id = parse_qs(parsed.query).get("id", ["bing_wallpaper"])[0]
+    newest_file = most_recent_file(download_path)  # checks if the file was already downloaded
 
-        newest_file = most_recent_file(download_path)  # checks if the file was already downloaded
+    for resolution in ("_UHD.jpg", "_1920x1080.jpg"):
+        filename = f"{img_id}{resolution}"
+        file_path = os.path.join(download_path, filename)
 
         if always_download_file == 0:
             if newest_file == filename and os.path.isfile(file_path):  # button for more security-always download new file
@@ -141,6 +149,8 @@ def download_image(download_path, always_download_file):
                 f.write(img_response.content)
             return file_path
 
+    raise RuntimeError(f"Failed to download image for urlbase: {url_base}")
+
 
 def set_wallpaper(image_path):
     path = Path(image_path).resolve()
@@ -152,8 +162,7 @@ def set_wallpaper(image_path):
     uri = path.as_uri()
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
 
-
-    if sys.platform == "darwin" or sys.platform == "Darwin":
+    if sys.platform.lower() == "darwin":
         mac_path = os.path.abspath(image_path)
         script = f'tell application "Finder" to set desktop picture to POSIX file "{mac_path}"'
         try:
@@ -162,8 +171,6 @@ def set_wallpaper(image_path):
         except subprocess.CalledProcessError as e:
             logging.error(f"Error when trying to change wallpaper on macOS: {e}")
             raise RuntimeError("Error when trying to change wallpaper on macOS.") from e
-
-
 
     elif os.name == "nt":
         win_path = os.path.abspath(image_path)
@@ -182,13 +189,10 @@ def set_wallpaper(image_path):
 
         logging.info(f"Successfully set wallpaper on Windows to: {win_path}")
 
-
-
     elif any(de in desktop for de in ("gnome", "ubuntu", "unity", "budgie")):
         subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri", uri], check=True)
         subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-uri-dark", uri], check=True)
         logging.info(f"Successfully set wallpaper on GNOME to: {uri}")
-
 
     elif "kde" in desktop or "plasma" in desktop:
         if shutil.which("plasma-apply-wallpaperimage"):
@@ -206,7 +210,9 @@ def set_wallpaper(image_path):
                     subprocess.run(["pkill", "-x", "plasmashell"], check=False)
                     subprocess.Popen(["plasmashell"], start_new_session=True)
             logging.info("Reloaded plasmashell to apply wallpaper.")
-
+        else:
+            logging.error("plasma-apply-wallpaperimage not found on KDE/Plasma.")
+            raise RuntimeError("plasma-apply-wallpaperimage not found on KDE/Plasma.")
 
     elif "xfce" in desktop:
         props = subprocess.check_output(["xfconf-query", "-c", "xfce4-desktop", "-l"], text=True).splitlines()
@@ -215,16 +221,13 @@ def set_wallpaper(image_path):
                 subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-p", prop, "-s", abs_path], check=True)
                 logging.info(f"Successfully set wallpaper on xfce to: {abs_path}")
 
-
     elif "cinnamon" in desktop:
         subprocess.run(["gsettings", "set", "org.cinnamon.desktop.background", "picture-uri", uri], check=True)
         logging.info(f"Successfully set wallpaper on cinnamon to: {uri}")
 
-
     elif "mate" in desktop:
         subprocess.run(["gsettings", "set", "org.mate.background", "picture-filename", abs_path], check=True)
         logging.info(f"Successfully set wallpaper on mate to: {abs_path}")
-
 
     elif os.environ.get("WAYLAND_DISPLAY"):
         if shutil.which("swww"):
@@ -232,13 +235,13 @@ def set_wallpaper(image_path):
             logging.info(f"Successfully set wallpaper on swww to: {abs_path}")
 
         elif shutil.which("swaybg"):
-            subprocess.Popen(["swaybg", "-i", abs_path, "-m", "fill"])
+            subprocess.run(["pkill", "-x", "swaybg"], check=False)
+            subprocess.Popen(["swaybg", "-i", abs_path, "-m", "fill"], start_new_session=True)
             logging.info(f"Successfully set wallpaper on swaybg to: {abs_path}")
 
         else:
             logging.error("No supported Wayland wallpaper utility found (install swww or swaybg).")
             raise RuntimeError("No supported Wayland wallpaper utility found (install swww or swaybg).")
-
 
     else:
         if shutil.which("feh"):
@@ -254,9 +257,30 @@ def set_wallpaper(image_path):
             raise RuntimeError("OS or desktop environment not supported.")
 
 
+def create_conf_file(conf_path):
+    if not conf_path.is_file():  # checks if conf file doesnt exists
+        doc = tomlkit.document()
+        doc.add(tomlkit.comment("reepmage configuration file"))
+        doc.add(tomlkit.nl())
+
+        dc = tomlkit.table()
+        doc.add("Download configuration", dc)
+
+        dc.add("check_for_bingwall", 10)
+        dc["check_for_bingwall"].comment("check for new Bing wallpaper of the day every n minutes")
+        doc.add(tomlkit.nl())
+
+        dc.add("always_set_file", 0)
+        dc["always_set_file"].comment("always download and set wallpaper, even if it is already set")
+
+        with open(conf_path, "w", encoding="utf-8") as f:
+            f.write(tomlkit.dumps(doc))
+
 
 def main():
-    log_path = Path.home() / "PycharmProjects" / "reepmage" / "reepmage_log.log"
+    path_to_program = Path(__file__).resolve().parent
+
+    log_path = path_to_program / "reepmage_log.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         filename=log_path,
@@ -264,13 +288,23 @@ def main():
         filemode="a",
         format="%(asctime)s | %(levelname)s | %(message)s"
     )
-    always_download_file=1 # download image and set even if it is already set
-                           # at startup always set file, after that no
+    # download image and set even if it is already set
+    # at startup always set file, after that no
 
     app_name = "reepmage"
 
-    # download_path = Path.home() / "reepmage" / "Bing_images" #custom download path for general users
-    download_path = Path.home() / "PycharmProjects" / "reepmage" / "Bing_images"  # my custom download path
+    conf_path = path_to_program / "reepmage.toml"  # create a .toml config file
+    create_conf_file(conf_path)
+
+    # read toml config file
+    with open(conf_path, mode="rb") as f:
+        config = tomllib.load(f)
+        dl_config = config.get("Download configuration", {})
+        sleep_minutes = dl_config.get("check_for_bingwall", 10)
+        always_download_file = dl_config.get("always_set_file", 0)
+
+
+    download_path = path_to_program / "Bing_images"  # my custom download path
 
     if not is_autostart_enabled(app_name):  # here automatically makes it start at startup (only when the computer starts)
         try:
@@ -278,21 +312,23 @@ def main():
         except Exception as e:
             logging.warning(f"Could not configure autostart: {e}")
 
+    time.sleep(5)  # brief delay on startup for network initialization
+    first_run = True
+
     while True:
         try:
-            time.sleep(5)
-            saved_file = download_image(download_path,always_download_file)
+            # at startup always set file, after that respect config
+            force_download = 1 if first_run else always_download_file
+            saved_file = download_image(download_path, force_download)
 
-            if saved_file is None:
-                pass
-            else:
+            if saved_file is not None:
                 set_wallpaper(saved_file)
 
-            always_download_file=0 #####
+            first_run = False
         except Exception as e:
-            logging.exception(f"Failed to update wallpaper on startup: {e}")
+            logging.exception(f"Failed to update wallpaper: {e}")
 
-        time.sleep(10 * 60)  # sleeps 10 minutes before checking for a new wallpaper
+        time.sleep(sleep_minutes * 60)  # sleeps n minutes (config file) before checking for a new wallpaper
 
 
 if __name__ == "__main__":
