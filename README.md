@@ -35,7 +35,7 @@ The current versions supports:
 1. Clone the repository and enter its folder:
 
    ```bash
-   git clone https://github.com/ReloadedUser/reepmage.git
+   git clone https://github.com/itsok0k/reepmage.git
    cd reepmage
    ```
 
