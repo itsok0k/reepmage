@@ -83,7 +83,7 @@ X-GNOME-Autostart-enabled=true
             logging.info("Autostart disabled.")
 
 
-def is_autostart_enabled(app_name: str) -> bool:
+def is_autostart_enabled(app_name):
     try:
         return get_autostart_path(app_name).exists()
     except NotImplementedError:
@@ -106,9 +106,13 @@ def most_recent_file(download_path):
 def download_image(download_path, always_download_file):
     os.makedirs(download_path, exist_ok=True)
 
-    api_url = "https://bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
 
-    response = requests.get(api_url, timeout=10)
+    api_url = "https://bing.com/HPImageArchive.aspx?format=js&idx=0&n=1"
+
+    response = requests.get(api_url, headers=headers, timeout=10)
 
     response.raise_for_status()
 
@@ -255,13 +259,15 @@ def create_conf_file(conf_path):
 
         dc.add("always_set_file", 0)
         dc["always_set_file"].comment("always download and set wallpaper, even if it is already set")
+        doc.add(tomlkit.nl())
 
         with open(conf_path, "w", encoding="utf-8") as f:
             f.write(tomlkit.dumps(doc))
 
 
+
 def main():
-    path_to_program = Path(__file__).resolve().parent
+    path_to_program = Path(__file__).resolve().parent # path to directory of main.py
 
     log_path = path_to_program / "reepmage_log.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
