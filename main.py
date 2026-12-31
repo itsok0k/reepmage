@@ -7,6 +7,7 @@ import random
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import urllib.parse
@@ -54,8 +55,11 @@ def sync_autostart(enable):
         py, script = Path(sys.executable), Path(__file__).resolve()
 
         if sys.platform.startswith("linux"):
+            desktop_py = str(py).replace("\\", "\\\\").replace('"', '\\"')
+            desktop_script = str(script).replace("\\", "\\\\").replace('"', '\\"')
             path.write_text(
-                f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec=\"{py}\" \"{script}\"\n"
+                f"[Desktop Entry]\nType=Application\nName={APP_NAME}\n"
+                f"Exec=\"{desktop_py}\" \"{desktop_script}\"\n"
             )
         elif os.name == "nt":
             runner = (
@@ -63,6 +67,8 @@ def sync_autostart(enable):
                     "pythonw.exe"
                 ).exists() else py
             )
+            runner = str(runner).replace('"', '""')
+            script = str(script).replace('"', '""')
             path.write_text(f'@echo off\nstart "" "{runner}" "{script}"\n')
         elif sys.platform == "darwin":
             with open(path, "wb") as f:
@@ -95,19 +101,38 @@ def download_bing_image(download_path, force, market):
     with urllib.request.urlopen(req, timeout=10) as resp:
         url_base = json.loads(resp.read())["images"][0]["urlbase"]
 
-    base_id = url_base.split("id=")[1].split("&")[0]
+    parsed_url = urllib.parse.urlparse(url_base)
+    query = urllib.parse.parse_qs(parsed_url.query)
+    base_id = query.get("id", [None])[0]
+    if not base_id:
+        base_id = url_base.rstrip("/").rsplit("/", 1)[-1]
     file_path = download_path / f"{base_id}_UHD.jpg"
     existing = get_sorted_files(download_path)
 
-    if not force and existing and existing[0].name == file_path.name:
-        return None
+    is_complete_image = False
+    if file_path.is_file() and file_path.stat().st_size > 2:
+        with file_path.open("rb") as image_file:
+            is_complete_image = image_file.read(2) == b"\xff\xd8"
+    if not force and existing and existing[0].name == file_path.name and is_complete_image:
+        return existing[0]
 
     img_req = urllib.request.Request(
         f"https://bing.com{url_base}_UHD.jpg",
         headers=HEADERS
     )
     with urllib.request.urlopen(img_req, timeout=15) as resp:
-        file_path.write_bytes(resp.read())
+        data = resp.read()
+
+    fd, temp_name = tempfile.mkstemp(prefix=f".{file_path.name}.", dir=download_path)
+    try:
+        with os.fdopen(fd, "wb") as temp_file:
+            temp_file.write(data)
+            temp_file.flush()
+            os.fsync(temp_file.fileno())
+        os.replace(temp_name, file_path)
+    except Exception:
+        Path(temp_name).unlink(missing_ok=True)
+        raise
 
     return file_path
 
@@ -118,16 +143,25 @@ def set_wallpaper(image_path):
     desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
 
     if sys.platform == "darwin":
+        applescript_path = abs_path.replace("\\", "\\\\").replace('"', '\\"')
         subprocess.run(
             [
                 "osascript",
                 "-e",
-                f'tell application "Finder" to set desktop picture to POSIX file "{abs_path}"'
+                f'tell application "Finder" to set desktop picture to POSIX file "{applescript_path}"'
             ],
             check=True
         )
     elif os.name == "nt":
-        ctypes.windll.user32.SystemParametersInfoW(20, 0, abs_path, 3)
+        ctypes.windll.user32.SystemParametersInfoW.argtypes = (
+            ctypes.c_uint,
+            ctypes.c_uint,
+            ctypes.c_wchar_p,
+            ctypes.c_uint,
+        )
+        ctypes.windll.user32.SystemParametersInfoW.restype = ctypes.c_int
+        if not ctypes.windll.user32.SystemParametersInfoW(20, 0, abs_path, 3):
+            raise RuntimeError("Windows rejected the wallpaper change.")
     elif any(de in desktop for de in ("gnome", "ubuntu", "unity", "budgie")):
         for key in ("picture-uri", "picture-uri-dark"):
             subprocess.run(
@@ -161,7 +195,7 @@ def set_wallpaper(image_path):
         if shutil.which("swww"):
             subprocess.run(["swww", "img", abs_path], check=True)
         else:
-            subprocess.run(["pkill", "-x", "swaybg"])
+            subprocess.run(["pkill", "-x", "swaybg"], check=False)
             subprocess.Popen(["swaybg", "-i", abs_path, "-m", "fill"])
     elif shutil.which("feh"):
         subprocess.run(["feh", "--bg-fill", abs_path], check=True)
@@ -184,14 +218,39 @@ def main():
     if not conf_path.exists():
         conf_path.write_text(DEFAULT_TOML, encoding="utf-8")
 
-    cfg = tomllib.loads(conf_path.read_text(encoding="utf-8"))
+    defaults = tomllib.loads(DEFAULT_TOML)
+
+    def load_config():
+        cfg = defaults.copy()
+        try:
+            cfg.update(tomllib.loads(conf_path.read_text(encoding="utf-8")))
+            if cfg["mode"] not in ("bing_daily_image", "custom_directory"):
+                raise ValueError("Unsupported mode")
+            if not isinstance(cfg["check_interval_minutes"], (int, float)):
+                raise ValueError("check_interval_minutes must be a number")
+            if cfg["check_interval_minutes"] < 1:
+                raise ValueError("check_interval_minutes must be at least 1")
+            if not isinstance(cfg["enable_autostart"], bool):
+                raise ValueError("enable_autostart must be true or false")
+            if not isinstance(cfg["shuffle"], bool):
+                raise ValueError("shuffle must be true or false")
+            if not isinstance(cfg["max_saved_images"], int):
+                raise ValueError("max_saved_images must be an integer")
+            if cfg["max_saved_images"] < 0:
+                raise ValueError("max_saved_images cannot be negative")
+            return cfg
+        except Exception as e:
+            logging.error(f"Configuration update failed; using defaults: {e}")
+            return defaults
+
+    cfg = load_config()
     sync_autostart(cfg["enable_autostart"])
 
     index, last_custom, first_run = 0, None, True
 
     while True:
         try:
-            cfg = tomllib.loads(conf_path.read_text(encoding="utf-8"))
+            cfg = load_config()
 
             if cfg["mode"] == "bing_daily_image":
                 dl_path = BASE_DIR / cfg["download_directory"]
@@ -204,8 +263,11 @@ def main():
                             old.unlink()
 
             elif cfg["mode"] == "custom_directory":
+                custom_path = Path(cfg["custom_path"]).expanduser()
+                if not custom_path.is_absolute():
+                    custom_path = BASE_DIR / custom_path
                 files = sorted(
-                    get_sorted_files(Path(cfg["custom_path"]), SUPPORTED_EXTS)
+                    get_sorted_files(custom_path, SUPPORTED_EXTS)
                 )
                 if files:
                     if cfg["shuffle"]:
