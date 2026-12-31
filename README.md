@@ -1,18 +1,13 @@
 # reepmage
 
-`reepmage` is a Python script that downloads Bing's daily image and applies it as your desktop wallpaper.
+`reepmage` is a Python script that downloads Bing's daily image and applies it as your desktop wallpaper or iterates trough photos in a given directory and sets them as wallpaper.
 
 ## Features
 
 - Downloads the Bing image of the day in UHD resolution.
 - Supports a custom image directory as an alternative to Bing.
 - Can cycle through custom images in order or select one randomly.
-- Checks for updates at a configurable interval.
 - Keeps only a configurable number of recently downloaded Bing images.
-- Reads configuration changes while running.
-- Retries failed wallpaper updates and logs errors.
-- Creates an autostart entry on supported systems.
-- Supports Linux, macOS, and Windows.
 
 ## Supported operating systems and desktops
 
@@ -33,8 +28,7 @@ The current versions supports:
 
 ## Requirements
 
-- Python 3.11 or later (for the standard-library `tomllib` module)
-- [requirements.txt](requirements.txt)
+- Python 3.11 or later
 
 ## Download and setup
 
@@ -45,13 +39,8 @@ The current versions supports:
    cd reepmage
    ```
 
-2. Install the Python dependency:
 
-   ```bash
-   python3 -m pip install -r requirements.txt
-   ```
-
-3. Run the script in the foreground:
+2. Run the script in the foreground:
 
    ```bash
    python3 main.py
@@ -71,7 +60,7 @@ The current versions supports:
      start /B python main.py
      ```
 
-The first run creates `reepmage.toml` in the repository folder.
+The first run creates the `reepmage.toml` config file and the autostart entry.
 
 ## Configuration
 
