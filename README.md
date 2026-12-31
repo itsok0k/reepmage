@@ -4,9 +4,15 @@
 
 ## Features
 
-- Downloads Bing's current image, preferring UHD and falling back to 1920×1080.
-- Checks for a new wallpaper every 10 minutes while the script is running.
-- Avoids repeatedly downloading or changing the wallpaper when it is already the latest image.
+- Downloads the Bing image of the day in UHD resolution.
+- Supports a custom image directory as an alternative to Bing.
+- Can cycle through custom images in order or select one randomly.
+- Checks for updates at a configurable interval.
+- Keeps only a configurable number of recently downloaded Bing images.
+- Reads configuration changes while running.
+- Retries failed wallpaper updates and logs errors.
+- Creates an autostart entry on supported systems.
+- Supports Linux, macOS, and Windows.
 
 ## Supported operating systems and desktops
 
@@ -27,8 +33,8 @@ The current versions supports:
 
 ## Requirements
 
-- Python 3
-- requirements.txt
+- Python 3.11 or later (for the standard-library `tomllib` module)
+- [requirements.txt](requirements.txt)
 
 ## Download and setup
 
@@ -65,6 +71,37 @@ The current versions supports:
      start /B python main.py
      ```
 
+The first run creates `reepmage.toml` in the repository folder.
+
+## Configuration
+
+Edit `reepmage.toml` to customize reepmage:
+
+```toml
+mode = "bing_daily_image" # "bing_daily_image" or "custom_directory"
+check_interval_minutes = 10
+enable_autostart = true
+
+# Bing settings
+download_directory = "Bing_images"
+market = "en-US"
+max_saved_images = 5
+
+# Custom directory settings
+custom_path = ""
+shuffle = false
+```
+
+- `mode` chooses daily Bing wallpapers or images from `custom_path`.
+- `check_interval_minutes` controls how often reepmage checks or changes the wallpaper.
+- `download_directory` is the folder used for downloaded Bing images.
+- `market` selects the Bing market, such as `en-US`, `en-GB`, or `de-DE`.
+- `max_saved_images` limits the downloaded Bing image history. Set it to `0` to keep every image.
+- `custom_path` is the absolute or relative path to a folder of JPEG, PNG, BMP, or WebP images.
+- `shuffle` randomizes custom-directory images. Set it to `false` to cycle through them in filename order.
+- `enable_autostart` controls whether reepmage is launched automatically when you log in. Restart reepmage after changing this setting.
+
+Configuration is reloaded each time the update interval runs.
 
 ### Does it start automatically at startup?
 
@@ -72,6 +109,6 @@ The current versions supports:
 
 
 ## Bugs and suggestions & contribuiting
-If you experience a **bug** , please check the `reepmage_log.log` file. Copy its content and send me a email with it and how the bug happened.
+If you experience a **bug**, check the `reepmage.log` file. Copy its contents and email them to me with the steps that caused the issue.
 For new **features** , you can also email me with them.
 If you want to **contribute** to this repository , you can send a pull request with new features. Contact me for more details or suggestions.
